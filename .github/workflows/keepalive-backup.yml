@@ -1,0 +1,41 @@
+name: Supabase keep-alive + backup
+
+on:
+  schedule:
+    - cron: '0 3 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ping Supabase and save backup
+        env:
+          SB_URL: https://qsriobljgdedhjkgdmfk.supabase.co
+          SB_KEY: sb_publishable_XeFMx2iOrDrtVq4hmRSbaA_3953BzDr
+        run: |
+          mkdir -p backup
+          curl -sS --fail "$SB_URL/rest/v1/school_data?id=eq.1&select=data" \
+            -H "apikey: $SB_KEY" -o raw.json
+          python3 - <<'PY'
+          import json
+          rows = json.load(open('raw.json'))
+          if not rows or not rows[0].get('data'):
+              raise SystemExit('Data empty, backup not overwritten')
+          json.dump(rows[0]['data'], open('backup/school_data.json','w'),
+                    ensure_ascii=False, indent=2, sort_keys=True)
+          PY
+          rm raw.json
+
+      - name: Commit backup if changed
+        run: |
+          git config user.name "backup-bot"
+          git config user.email "backup-bot@users.noreply.github.com"
+          git add backup/school_data.json
+          git diff --cached --quiet || git commit -m "Auto backup of school data"
+          git push
